@@ -121,14 +121,14 @@ Measured on the 67 gold questions (2026-12-02, local models on one RTX 5090):
 Quality is unchanged within what 58 answerable questions can show (paired p = 0.73), and each question is 24 s
 faster (95% CI 21-27 s), so `judge` is the recommended setting. The UI header shows which judge is active.
 
-The judge model is on Ollama as [`ahsanashlad2011/rp-judge:q4`](https://ollama.com/ahsanashlad2011/rp-judge)
+The judge model is on Ollama as [`ahsanashlad2011/rp-judge`](https://ollama.com/ahsanashlad2011/rp-judge)
 ([model card](https://github.com/ahsantauqeer/rp-judge/blob/main/MODEL_CARD.md)). To use it:
 
-1. `ollama pull ahsanashlad2011/rp-judge:q4`
-2. `ollama cp ahsanashlad2011/rp-judge:q4 rp-judge:q4`
-3. Set `EVALUATE_MODEL=judge-q4`.
+1. `ollama pull ahsanashlad2011/rp-judge:q8`
+2. `ollama cp ahsanashlad2011/rp-judge:q8 rp-judge:q8` (the name the gateway's `judge` alias expects)
+3. Set `EVALUATE_MODEL=judge`.
 
-The Q4 version is as accurate as the Q8 build behind the `judge` alias (80.7% vs 79.6%).
+On low-memory machines, use the `q4` tag and `EVALUATE_MODEL=judge-q4` instead; it is just as accurate.
 
 Related projects: the [LLMOps gateway](https://github.com/ahsantauqeer/llmops-platform) (serves every model call
 and the `judge` alias) and [rp-judge](https://github.com/ahsantauqeer/rp-judge) (builds the dataset and trains
