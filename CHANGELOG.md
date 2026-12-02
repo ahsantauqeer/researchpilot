@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.2.0 (unreleased)
+## v0.2.0 (2026-12-02)
 
 ### Added
 - **`EVALUATE_MODEL` setting**: the model for the evaluate (evidence judge) step only, overriding
@@ -24,8 +24,8 @@
   `LLMUnavailableError`, a subclass of `LLMOutputError`, so each step degrades as it already did for bad
   output (evaluate counts it as insufficient); the trace marks it `unavailable`.
 
-### Pending for the v0.2.0 tag
-- The systems A-F results table on the gold set.
+### Not included
+- The systems A-F results table on the gold set (only system F was re-run for this release).
 
 ## v0.1.0
 
