@@ -293,6 +293,7 @@ with st.sidebar:
 if health:
     chips = [
         ("on", "Model", health.get("llm_model", "?")),
+        ("on", "Judge", health.get("evaluate_model", health.get("llm_model", "?"))),
         ("on" if health.get("ready") else "off", "API", "online" if health.get("ready") else "not ready"),
         ("on", "Docs", str(health.get("documents", 0))),
         ("on" if health.get("tracing") else "", "Trace", "langsmith" if health.get("tracing") else "off"),

@@ -80,6 +80,50 @@ abstention / false refusal, latency, LLM calls, tokens, cost; with `--judge` (a 
 faithfulness, answer relevance, correctness. All with bootstrap 95% CIs. LLM calls are cached
 (temperature 0), so re-runs give identical numbers.
 
+## Using the LLMOps gateway and the distilled judge (v0.2)
+
+ResearchPilot can send every model call through the LLMOps gateway (v1.1+), which adds fallback,
+caching, a per-request deadline and per-call metrics. The evaluate step can then run on the distilled
+1.5B judge from the rp-judge project while the answer step stays on the 4B model.
+
+```dotenv
+LLM_BASE_URL=http://127.0.0.1:8100/v1
+LLM_API_KEY=<a gateway inference key>
+LLM_MODEL=general            # answer step: qwen3.5:4b
+LLM_FAST_MODEL=general       # plan and refine
+EVALUATE_MODEL=judge         # distilled 1.5B judge (falls back to the 4B); judge-4b = v0.1 behaviour
+JUDGE_MODEL=grader           # evaluation-only LLM judge (gpt-oss-20b via the gateway), used with --judge
+LLM_TIMEOUT_S=300            # CPU calls take 30-100 s; keep this at or above the gateway's deadline
+LLM_MAX_RETRIES=0            # the gateway retries and falls back; don't repeat slow calls client-side
+LLM_REASONING_EFFORT=        # leave empty: the gateway's model options turn thinking off
+MAX_CONTEXT_CHUNKS=6         # must match the rp-judge dataset (RPJ_MAX_CONTEXT_CHUNKS)
+MAX_ROUNDS=2
+USE_RERANK=true              # system F
+```
+
+On 8 GB RAM, set the Windows environment variable `OLLAMA_MAX_LOADED_MODELS=2` and close heavy apps, so
+the 1.5B judge and the 4B answer model stay loaded together instead of reloading on every switch.
+
+Level 2 comparison (system F, only `EVALUATE_MODEL` differs):
+
+```powershell
+$env:EVALUATE_MODEL="judge-4b"; python -m evaluation.run_evaluation --systems F --split test --judge --label F-4b-judge
+$env:EVALUATE_MODEL="judge";    python -m evaluation.run_evaluation --systems F --split test --judge --label F-judge
+```
+
+Measured on the 67 gold questions (2026-12-02, local models on one RTX 5090):
+
+| EVALUATE_MODEL | Answer correct | Citation precision | Correct abstention | False refusal | Rounds | Median latency / question | Median evaluate |
+|---|---|---|---|---|---|---|---|
+| `judge-4b` (v0.1) | 84.5% | 48.9% | 100% | 8.6% | 1.46 | 29 s | 5 s |
+| `judge` (distilled 1.5B) | 87.9% | 51.9% | 100% | 5.2% | 1.19 | 6 s | 0.5 s |
+
+Quality is unchanged within what 58 answerable questions can show (paired p = 0.73), and each question is 24 s
+faster (95% CI 21-27 s), so `judge` is the recommended setting. The UI header shows which judge is active.
+
+Related projects: the **LLMOps gateway** (serves every model call and the `judge` alias) and **rp-judge**
+(builds the dataset and trains the distilled judge from this agent's real evaluate inputs).
+
 ## Layout
 
 ```

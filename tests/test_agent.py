@@ -141,3 +141,23 @@ def test_sources_render_from_metadata_not_model_text():
     llm = ScriptedLLM({"CitedAnswer": lambda s, u: CitedAnswer(answer="See fake.pdf page 99 [S1].")})
     result, _ = generate_answer(llm, "q", _chunks())
     assert result.sources[0].filename == "f.pdf" and result.sources[0].page == 1
+
+
+def test_comparison_targets_are_the_most_relevant_documents(settings, store, embedder):
+    """With more than MAX_COMPARISON_DOCS papers, the compared papers must be chosen by relevance."""
+    from app.agent import MAX_COMPARISON_DOCS
+    from app.ingestion import ingest_pdf
+    from app.retrieval import RetrievalConfig, Retriever
+    from tests.conftest import PAPER_ALPHA, PAPER_BETA, make_pdf
+
+    for i in range(MAX_COMPARISON_DOCS + 2):  # fillers sort before alpha/beta in list_documents()
+        ingest_pdf(f"aa_filler{i}.pdf", make_pdf([f"Filler {i}. Gardening tips about tomatoes and soil number {i}."]),
+                   settings, store, embedder)
+    ingest_pdf("alpha.pdf", make_pdf(PAPER_ALPHA), settings, store, embedder)
+    ingest_pdf("beta.pdf", make_pdf(PAPER_BETA), settings, store, embedder)
+    retriever = Retriever(store, embedder, RetrievalConfig(top_k=settings.top_k, hybrid=True))
+    llm = ScriptedLLM({"QueryPlan": plan(["TileAttn memory", "RankAdapt memory"], comparison=True),
+                       "EvidenceVerdict": verdict(True), "CitedAnswer": cited_answer})
+    make_agent(llm, retriever, store, settings).run("Compare the memory savings of TileAttn and RankAdapt")
+    evidence = [c for c in llm.calls if c["schema"] == "EvidenceVerdict"][0]["user"]
+    assert "alpha.pdf" in evidence and "beta.pdf" in evidence

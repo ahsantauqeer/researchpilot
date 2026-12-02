@@ -24,8 +24,14 @@ class Settings(BaseSettings):
     llm_base_url: str | None = Field(default=None, description="Leave empty for api.openai.com")
     llm_model: str = "gpt-4o-mini"  # strong model for the final answer
     llm_fast_model: str | None = None  # cheaper model for plan/evaluate/refine; defaults to llm_model
+    # Model for the evaluate step only (overrides llm_fast_model there). Used to swap in the distilled
+    # judge, e.g. EVALUATE_MODEL=judge with LLM_BASE_URL pointing at the LLMOps gateway.
+    evaluate_model: str | None = None
     llm_temperature: float = 0.0
     llm_timeout_s: float = 60.0
+    # The OpenAI SDK retries failed calls itself (default 2). Behind the LLMOps gateway, which already
+    # retries and falls back under one deadline, set LLM_MAX_RETRIES=0 so a slow call isn't run 3 times.
+    llm_max_retries: int = 2
     llm_json_mode: bool = True  # set false if your endpoint rejects response_format=json_object
     # e.g. "none" turns off hidden "thinking" on Ollama thinking models (qwen3.x) -> much faster.
     # Leave empty to use the model/provider default.
@@ -84,6 +90,12 @@ class Settings(BaseSettings):
         if self.llm_provider == "ollama":
             return self.ollama_fast_model or self.ollama_model
         return self.llm_fast_model or self.llm_model
+
+    def model_for(self, role: str | None, fast: bool = False) -> str:
+        """Model for one agent step. `role` is plan | evaluate | refine | answer (or None)."""
+        if role == "evaluate" and self.evaluate_model:
+            return self.evaluate_model
+        return self.fast_model if fast else self.active_model
 
     @property
     def llm_configured(self) -> bool:

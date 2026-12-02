@@ -32,7 +32,7 @@ def multi_query(question: str, retriever: Retriever, llm: LLM, k: int, max_queri
     usages = []
     try:
         plan, usage = llm.complete_json(prompts.PLAN_SYSTEM.format(max_queries=max_queries),
-                                        prompts.plan_user(question, []), QueryPlan, fast=True)
+                                        prompts.plan_user(question, []), QueryPlan, fast=True, role="plan")
         usages.append(usage)
         queries = [q for q in plan.queries if q.strip()][:max_queries] or [question]
     except LLMOutputError:

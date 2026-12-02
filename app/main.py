@@ -119,6 +119,7 @@ def create_app(deps: Deps | None = None) -> FastAPI:
     def health(request: Request):
         deps_ = d(request)
         checks = {"llm_provider": deps_.settings.llm_provider, "llm_model": deps_.settings.active_model,
+                  "evaluate_model": deps_.settings.model_for("evaluate"),
                   "llm_configured": deps_.settings.llm_configured,
                   "tracing": bool(deps_.settings.langsmith_tracing and deps_.settings.langsmith_api_key),
                   "embedding_model": deps_.embedder.model_name}

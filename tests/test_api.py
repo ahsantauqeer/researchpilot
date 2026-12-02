@@ -32,6 +32,7 @@ def test_root_and_health(client):
     assert client.get("/").json()["status"] == "ok"
     h = client.get("/health")
     assert h.status_code == 200 and h.json()["ready"]
+    assert h.json()["evaluate_model"]  # the step-specific judge model (falls back to the main model)
 
 
 def test_upload_list_ask_delete(client):

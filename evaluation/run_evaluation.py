@@ -12,6 +12,10 @@ Usage (from the project root):
   python -m evaluation.run_evaluation --systems A,E --split dev --limit 5      # quick check
   python -m evaluation.run_evaluation --judge                                   # + LLM-judge metrics
 
+Distilled-judge comparison (v0.2): run system F twice, changing only EVALUATE_MODEL, e.g.
+  $env:EVALUATE_MODEL="judge-4b"; python -m evaluation.run_evaluation --systems F --split test --judge --label F-4b-judge
+  $env:EVALUATE_MODEL="judge";    python -m evaluation.run_evaluation --systems F --split test --judge --label F-judge
+
 The corpus is indexed into its own Qdrant folder (evaluation/.qdrant) so it never touches the
 app's index. LLM calls are cached in evaluation/cache/ so re-runs are reproducible and free.
 Only report numbers this script actually produced.
@@ -143,7 +147,7 @@ def cost_metrics(r: RunResult, wall_ms: float, price_in: float, price_out: float
     all_llm_ms = sum(u.latency_ms for u in r.usages)
     pin = sum(u.prompt_tokens for u in r.usages)
     pout = sum(u.completion_tokens for u in r.usages)
-    return {
+    out = {
         # with cached LLM calls, wall time would be misleading; estimate the uncached latency
         "latency_ms": wall_ms - uncached_ms + all_llm_ms,
         "llm_calls": len(r.usages),
@@ -151,6 +155,12 @@ def cost_metrics(r: RunResult, wall_ms: float, price_in: float, price_out: float
         "cost_usd": (pin * price_in + pout * price_out) / 1e6,
         "rounds": r.retrieval_rounds,
     }
+    evals = [u for u in r.usages if u.role == "evaluate"]
+    if evals:  # agent systems only: time spent in the evidence judge
+        out["evaluate_ms"] = sum(u.latency_ms for u in evals)
+        out["evaluate_calls"] = len(evals)
+        out["evaluate_malformed"] = sum(1 for e in r.trace or [] if e.get("node") == "evaluate" and e.get("malformed"))
+    return out
 
 
 def bootstrap_ci(values: list[float], n: int = 2000, seed: int = 0) -> tuple[float, float, float]:
@@ -173,6 +183,7 @@ def main() -> None:
     ap.add_argument("--price-in", type=float, default=0.0, help="USD per 1M input tokens")
     ap.add_argument("--price-out", type=float, default=0.0, help="USD per 1M output tokens")
     ap.add_argument("--no-cache", action="store_true")
+    ap.add_argument("--label", default="", help="name for this run, e.g. F-judge (added to the results folder)")
     args = ap.parse_args()
 
     from app.embeddings import CrossEncoderReranker, SentenceTransformerEmbedder
@@ -202,7 +213,8 @@ def main() -> None:
     reranker = CrossEncoderReranker(s.reranker_model) if any(SYSTEMS[x]["rerank"] for x in systems) else None
     bm25 = BM25Index(store)
 
-    out_dir = ROOT / "evaluation" / "results" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_dir = ROOT / "evaluation" / "results" / (f"{stamp}-{args.label}" if args.label else stamp)
     out_dir.mkdir(parents=True, exist_ok=True)
     rows: list[dict] = []
     for sys_id in systems:
@@ -237,8 +249,11 @@ def main() -> None:
 
     metric_names = ["recall_at_5", "context_recall", "mrr", "citation_precision", "faithfulness",
                     "answer_relevance", "correctness", "correct_abstention", "false_refusal",
-                    "latency_ms", "llm_calls", "tokens", "cost_usd", "rounds"]
-    summary: dict = {"questions": len(questions), "split": args.split, "llm_model": s.active_model,
+                    "latency_ms", "llm_calls", "tokens", "cost_usd", "rounds", "evaluate_ms",
+                    "evaluate_calls", "evaluate_malformed"]
+    summary: dict = {"questions": len(questions), "split": args.split, "label": args.label,
+                     "llm_model": s.active_model, "fast_model": s.fast_model,
+                     "evaluate_model": s.model_for("evaluate", fast=True),
                      "embedding_model": s.embedding_model, "chunk_size": s.chunk_size,
                      "chunk_overlap": s.chunk_overlap, "top_k": s.top_k, "max_rounds": s.max_rounds,
                      "systems": {}}
@@ -249,7 +264,8 @@ def main() -> None:
             vals = [m[name] for m in sys_rows if name in m]
             if vals:
                 mean, lo, hi = bootstrap_ci(vals)
-                summary["systems"][sys_id][name] = {"mean": mean, "ci95": [lo, hi], "n": len(vals)}
+                summary["systems"][sys_id][name] = {"mean": mean, "median": statistics.median(vals),
+                                                    "ci95": [lo, hi], "n": len(vals)}
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     shown = [n for n in metric_names if any(n in summary["systems"][x] for x in systems)]
@@ -260,7 +276,9 @@ def main() -> None:
             v = summary["systems"][sys_id].get(n)
             if not v:
                 cells.append("-")
-            elif n in ("latency_ms", "tokens"):
+            elif n in ("latency_ms", "evaluate_ms"):
+                cells.append(f"{v['median'] / 1000:.1f}s (median)")
+            elif n == "tokens":
                 cells.append(f"{v['mean']:.0f}")
             elif n == "cost_usd":
                 cells.append(f"{v['mean']:.4f}")
@@ -269,7 +287,8 @@ def main() -> None:
         lines.append(f"| {sys_id} | " + " | ".join(cells) + " |")
     table = "\n".join(lines)
     (out_dir / "summary.md").write_text(
-        f"# Evaluation results\n\n{len(questions)} questions, split={args.split}, LLM={s.active_model}\n\n"
+        f"# Evaluation results {args.label}\n\n{len(questions)} questions, split={args.split}, "
+        f"LLM={s.active_model}, evaluate={s.model_for('evaluate', fast=True)}\n\n"
         f"Values are means with bootstrap 95% CIs.\n\n{table}\n", encoding="utf-8")
     print(f"\n{table}\n\nSaved to {out_dir}")
 

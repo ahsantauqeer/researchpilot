@@ -27,8 +27,15 @@ class LLMOutputError(Exception):
     """The model returned something that is not valid JSON for the requested schema."""
 
 
+class LLMUnavailableError(LLMOutputError):
+    """The call itself failed (timeout, HTTP error, gateway deadline). Subclasses LLMOutputError so
+    every step degrades the same way as for bad output (evaluate -> insufficient, plan -> raw
+    question, ...) instead of crashing a whole run; the trace records it separately."""
+
+
 class LLMUsage(BaseModel):
     model: str
+    role: str | None = None  # plan | evaluate | refine | answer
     prompt_tokens: int = 0
     completion_tokens: int = 0
     latency_ms: float = 0.0
@@ -37,8 +44,22 @@ class LLMUsage(BaseModel):
 
 class LLM(Protocol):
     def complete_json(
-        self, system: str, user: str, schema: type[T], *, fast: bool = False
+        self, system: str, user: str, schema: type[T], *, fast: bool = False, role: str | None = None
     ) -> tuple[T, LLMUsage]: ...
+
+
+def build_messages(system: str, user: str, schema: type[BaseModel]) -> list[dict]:
+    """The exact chat messages sent for a structured call.
+
+    Public so that other tools (the rp-judge distillation project) build byte-identical prompts:
+    the distilled judge is trained and served on exactly these messages.
+    """
+    system = (
+        system
+        + "\n\nRespond with a single JSON object matching this JSON schema, and nothing else:\n"
+        + json.dumps(schema.model_json_schema())
+    )
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
 def _extract_json(text: str) -> str:
@@ -103,6 +124,7 @@ class OpenAICompatibleLLM:
             api_key=self.s.active_api_key or "not-needed",
             base_url=self.s.active_base_url,
             timeout=self.s.llm_timeout_s,
+            max_retries=self.s.llm_max_retries,
         )
         from app.tracing import configure_tracing, wrap_llm_client
 
@@ -111,21 +133,16 @@ class OpenAICompatibleLLM:
             self.client = wrap_llm_client(self.client, self.s.llm_provider)
         self.cache = _Cache(cache_path) if cache_path else None
 
-    def complete_json(self, system, user, schema, *, fast=False):
-        model = self.s.fast_model if fast else self.s.active_model
-        system = (
-            system
-            + "\n\nRespond with a single JSON object matching this JSON schema, and nothing else:\n"
-            + json.dumps(schema.model_json_schema())
-        )
-        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    def complete_json(self, system, user, schema, *, fast=False, role=None):
+        model = self.s.model_for(role, fast)
+        messages = build_messages(system, user, schema)
         key = hashlib.sha256(
             json.dumps([model, self.s.llm_temperature, self.s.llm_reasoning_effort, messages], sort_keys=True).encode()
         ).hexdigest()
 
         if self.cache and (hit := self.cache.get(key)):
             data = json.loads(hit)
-            usage = LLMUsage(**{**data["usage"], "cached": True})
+            usage = LLMUsage(**{**data["usage"], "cached": True, "role": role})
             return parse_json_as(data["content"], schema), usage
 
         kwargs = {"model": model, "messages": messages, "temperature": self.s.llm_temperature}
@@ -134,11 +151,17 @@ class OpenAICompatibleLLM:
         if self.s.llm_reasoning_effort:
             kwargs["reasoning_effort"] = self.s.llm_reasoning_effort
         t0 = time.perf_counter()
-        resp = self.client.chat.completions.create(**kwargs)
+        try:
+            resp = self.client.chat.completions.create(**kwargs)
+        except Exception as exc:  # openai.APIError and transport errors
+            if type(exc).__module__.split(".")[0] not in ("openai", "httpx"):
+                raise
+            raise LLMUnavailableError(f"{model} call failed: {type(exc).__name__}: {str(exc)[:200]}") from exc
         latency = (time.perf_counter() - t0) * 1000
         content = resp.choices[0].message.content or ""
         usage = LLMUsage(
             model=model,
+            role=role,
             prompt_tokens=getattr(resp.usage, "prompt_tokens", 0) or 0,
             completion_tokens=getattr(resp.usage, "completion_tokens", 0) or 0,
             latency_ms=latency,

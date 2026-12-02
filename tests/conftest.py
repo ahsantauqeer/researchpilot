@@ -78,12 +78,12 @@ class ScriptedLLM:
         self.handlers = handlers or {}
         self.calls: list[dict] = []
 
-    def complete_json(self, system, user, schema, *, fast=False):
-        self.calls.append({"schema": schema.__name__, "system": system, "user": user, "fast": fast})
+    def complete_json(self, system, user, schema, *, fast=False, role=None):
+        self.calls.append({"schema": schema.__name__, "system": system, "user": user, "fast": fast, "role": role})
         handler = self.handlers.get(schema.__name__)
         if handler is None:
             raise LLMOutputError(f"no handler for {schema.__name__}")
-        return handler(system, user), LLMUsage(model="fake", prompt_tokens=10, completion_tokens=5)
+        return handler(system, user), LLMUsage(model="fake", role=role, prompt_tokens=10, completion_tokens=5)
 
     def count(self, schema_name: str) -> int:
         return sum(1 for c in self.calls if c["schema"] == schema_name)

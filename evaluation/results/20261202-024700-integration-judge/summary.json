@@ -1,0 +1,134 @@
+{
+  "questions": 2,
+  "split": "test",
+  "label": "integration-judge",
+  "llm_model": "general",
+  "fast_model": "general",
+  "evaluate_model": "judge",
+  "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "chunk_size": 800,
+  "chunk_overlap": 150,
+  "top_k": 5,
+  "max_rounds": 2,
+  "systems": {
+    "F": {
+      "recall_at_5": {
+        "mean": 1.0,
+        "median": 1.0,
+        "ci95": [
+          1.0,
+          1.0
+        ],
+        "n": 2
+      },
+      "context_recall": {
+        "mean": 1.0,
+        "median": 1.0,
+        "ci95": [
+          1.0,
+          1.0
+        ],
+        "n": 2
+      },
+      "mrr": {
+        "mean": 1.0,
+        "median": 1.0,
+        "ci95": [
+          1.0,
+          1.0
+        ],
+        "n": 2
+      },
+      "citation_precision": {
+        "mean": 1.0,
+        "median": 1.0,
+        "ci95": [
+          1.0,
+          1.0
+        ],
+        "n": 2
+      },
+      "false_refusal": {
+        "mean": 0.0,
+        "median": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "n": 2
+      },
+      "latency_ms": {
+        "mean": 188663.11150044203,
+        "median": 188663.11150044203,
+        "ci95": [
+          152151.64529997855,
+          225174.5777009055
+        ],
+        "n": 2
+      },
+      "llm_calls": {
+        "mean": 3.0,
+        "median": 3.0,
+        "ci95": [
+          3.0,
+          3.0
+        ],
+        "n": 2
+      },
+      "tokens": {
+        "mean": 3536.5,
+        "median": 3536.5,
+        "ci95": [
+          3427.0,
+          3646.0
+        ],
+        "n": 2
+      },
+      "cost_usd": {
+        "mean": 0.0,
+        "median": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "n": 2
+      },
+      "rounds": {
+        "mean": 1.0,
+        "median": 1.0,
+        "ci95": [
+          1.0,
+          1.0
+        ],
+        "n": 2
+      },
+      "evaluate_ms": {
+        "mean": 46480.688449926674,
+        "median": 46480.688449926674,
+        "ci95": [
+          44326.424799859524,
+          48634.952099993825
+        ],
+        "n": 2
+      },
+      "evaluate_calls": {
+        "mean": 1.0,
+        "median": 1.0,
+        "ci95": [
+          1.0,
+          1.0
+        ],
+        "n": 2
+      },
+      "evaluate_malformed": {
+        "mean": 0.0,
+        "median": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "n": 2
+      }
+    }
+  }
+}

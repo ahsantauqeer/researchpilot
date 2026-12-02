@@ -16,7 +16,7 @@ from langgraph.graph import END, START, StateGraph
 from app import prompts
 from app.answering import RunResult, generate_answer
 from app.config import Settings
-from app.llm import LLM, LLMOutputError, LLMUsage
+from app.llm import LLM, LLMOutputError, LLMUnavailableError, LLMUsage
 from app.retrieval import Retriever, dedupe, label_evidence
 from app.schemas import EvidenceVerdict, QueryPlan, RetrievedChunk
 from app.vector_store import VectorStore
@@ -76,7 +76,7 @@ class ResearchAgent:
         usages: list[LLMUsage] = []
         try:
             plan, usage = self.llm.complete_json(system, prompts.plan_user(state["question"], [d.filename for d in docs]),
-                                                 QueryPlan, fast=True)
+                                                 QueryPlan, fast=True, role="plan")
             usages.append(usage)
             queries = _clean_queries(plan.queries, self.s.max_queries)
             is_comparison = plan.is_comparison
@@ -93,9 +93,23 @@ class ResearchAgent:
         }
 
     def _comparison_targets(self, state: AgentState) -> list[str]:
-        if state.get("document_ids"):
-            return state["document_ids"][:MAX_COMPARISON_DOCS]
-        return [d.document_id for d in self.store.list_documents()][:MAX_COMPARISON_DOCS]
+        """Documents to search one by one for a comparison question.
+
+        The MAX_COMPARISON_DOCS most relevant documents for the question (by their best-ranked passage in a
+        whole-corpus search), not the first ones in the store: with more than a handful of papers, the
+        first N in storage order are arbitrary and often miss the papers being compared.
+        """
+        scope = state.get("document_ids")
+        if scope and len(scope) <= MAX_COMPARISON_DOCS:
+            return list(scope)
+        probe = " ".join(state.get("queries") or []) or state["question"]
+        ranked: list[str] = []
+        for c in self.retriever.search(probe, max(20, 4 * MAX_COMPARISON_DOCS), scope):
+            if c.document_id not in ranked:
+                ranked.append(c.document_id)
+        if len(ranked) >= 2:
+            return ranked[:MAX_COMPARISON_DOCS]
+        return (list(scope) if scope else [d.document_id for d in self.store.list_documents()])[:MAX_COMPARISON_DOCS]
 
     def retrieve(self, state: AgentState) -> dict:
         t0 = time.perf_counter()
@@ -137,13 +151,13 @@ class ResearchAgent:
         try:
             verdict, usage = self.llm.complete_json(prompts.EVALUATE_SYSTEM,
                                                     prompts.evaluate_user(state["question"], docs),
-                                                    EvidenceVerdict, fast=True)
+                                                    EvidenceVerdict, fast=True, role="evaluate")
             usages.append(usage)
-            malformed = False
-        except LLMOutputError:
-            # Invalid evaluator output is treated as "insufficient", never as success.
+            malformed, unavailable = False, False
+        except LLMOutputError as exc:
+            # Invalid evaluator output (or a failed call) is treated as "insufficient", never as success.
             verdict = EvidenceVerdict(sufficient=False, missing_information=[], confidence="low")
-            malformed = True
+            malformed, unavailable = True, isinstance(exc, LLMUnavailableError)
         valid = {c.label for c in docs}
         relevant = [lbl for lbl in verdict.relevant_source_ids if lbl in valid]
         return {
@@ -151,7 +165,7 @@ class ResearchAgent:
             "confidence": verdict.confidence, "relevant_labels": relevant, "usages": usages,
             "trace_events": [_event("evaluate", t0, usages, sufficient=verdict.sufficient,
                                     confidence=verdict.confidence, missing=verdict.missing_information,
-                                    malformed=malformed)],
+                                    malformed=malformed, unavailable=unavailable)],
         }
 
     def route_after_evaluate(self, state: AgentState) -> str:
@@ -169,7 +183,7 @@ class ResearchAgent:
         usages: list[LLMUsage] = []
         try:
             plan, usage = self.llm.complete_json(system, prompts.refine_user(state["question"], missing, previous),
-                                                 QueryPlan, fast=True)
+                                                 QueryPlan, fast=True, role="refine")
             usages.append(usage)
             queries = _clean_queries(plan.queries, self.s.max_queries, exclude=previous)
         except LLMOutputError:
@@ -221,6 +235,7 @@ class ResearchAgent:
             "run_name": "ResearchPilot agent",
             "tags": ["agent", *(tags or [])],
             "metadata": {"llm_model": self.s.active_model, "fast_model": self.s.fast_model,
+                         "evaluate_model": self.s.model_for("evaluate", fast=True),
                          "max_rounds": self.s.max_rounds, "top_k": self.s.top_k,
                          "hybrid": self.retriever.config.hybrid, "rerank": self.retriever.config.rerank},
         }

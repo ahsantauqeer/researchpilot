@@ -101,7 +101,8 @@ def generate_answer(
     ans: CitedAnswer | None = None
     for attempt in range(2):
         try:
-            ans, usage = llm.complete_json(prompts.ANSWER_SYSTEM, prompts.answer_user(question, chunks, extra), CitedAnswer)
+            ans, usage = llm.complete_json(prompts.ANSWER_SYSTEM, prompts.answer_user(question, chunks, extra), CitedAnswer,
+                                           role="answer")
             usages.append(usage)
         except LLMOutputError as exc:
             trace.append({"node": "answer", "event": "malformed_output", "attempt": attempt, "error": str(exc)[:200]})
